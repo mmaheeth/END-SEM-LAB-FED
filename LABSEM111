@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Student Marks — Sort & Filter</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;}
+    body{padding:24px;background:#f6f8fb;color:#0b1220}
+    h1{margin:0 0 12px;font-size:20px}
+    .controls{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+    .controls > *{background:white;padding:8px;border-radius:8px;box-shadow:0 1px 2px rgba(12,20,30,0.06);border:1px solid rgba(12,20,30,0.06)}
+    label{font-size:12px;color:#475569;display:block;margin-bottom:6px}
+    input[type=number], select, input[type=text]{width:160px;padding:6px 8px;border-radius:6px;border:1px solid #e6eef8}
+    button{padding:8px 12px;border-radius:8px;border:none;background:#0b5fff;color:white;cursor:pointer}
+    button.secondary{background:#eef2ff;color:#0b5fff;border:1px solid #cfe0ff}
+    table{width:100%;border-collapse:collapse;background:white;border-radius:10px;overflow:hidden;box-shadow:0 6px 18px rgba(11,17,30,0.06)}
+    thead th{background:#f1f5f9;padding:10px 12px;text-align:left;font-size:13px;cursor:pointer;user-select:none}
+    tbody td{padding:10px 12px;border-top:1px solid #f3f4f6;font-size:14px}
+    tbody tr:hover{background:#fbfdff}
+    .sort-indicator{margin-left:8px;font-size:11px;opacity:0.7}
+    .small{font-size:12px;color:#475569}
+    .no-results{padding:24px;text-align:center;color:#64748b}
+    .footer{margin-top:12px;font-size:13px;color:#475569}
+    @media (max-width:720px){.controls{flex-direction:column}.controls > *{width:100%}}
+  </style>
+</head>
+<body>
+  <h1>Student Marks — Sortable & Filterable Table</h1>
+  <div class="controls" aria-label="filters">
+    <div>
+      <label for="subjectFilter">Filter by subject</label>
+      <select id="subjectFilter"><option value="all">All subjects</option></select>
+    </div>
+
+    <div>
+      <label for="minScore">Min score</label>
+      <input id="minScore" type="number" min="0" max="100" placeholder="0" />
+    </div>
+
+    <div>
+      <label for="maxScore">Max score</label>
+      <input id="maxScore" type="number" min="0" max="100" placeholder="100" />
+    </div>
+
+    <div>
+      <label for="searchName">Search student</label>
+      <input id="searchName" type="text" placeholder="Name or partial name" />
+    </div>
+
+    <div style="align-self:end">
+      <button id="resetBtn" class="secondary">Reset filters</button>
+    </div>
+  </div>
+
+  <div style="overflow:auto; border-radius:10px">
+    <table id="marksTable" role="table" aria-label="student marks table">
+      <thead>
+        <tr>
+          <th data-field="id">ID <span class="sort-indicator" aria-hidden></span></th>
+          <th data-field="name">Student <span class="sort-indicator" aria-hidden></span></th>
+          <th data-field="subject">Subject <span class="sort-indicator" aria-hidden></span></th>
+          <th data-field="score">Score <span class="sort-indicator" aria-hidden></span></th>
+          <th data-field="date">Date <span class="sort-indicator" aria-hidden></span></th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="footer small">
+    Click column headers to toggle ascending/descending sort. Use filters above to narrow results.
+  </div>
+
+  <script>
+    // Sample data: each row is a (student, subject, score) entry. Replace or extend as needed.
+    const sampleData = [
+      {id: 1, name: 'Aisha Khan', subject: 'Math', score: 92, date: '2025-11-01'},
+      {id: 2, name: 'Ravi Sharma', subject: 'Physics', score: 78, date: '2025-10-25'},
+      {id: 3, name: 'Meera Iyer', subject: 'Chemistry', score: 85, date: '2025-11-05'},
+      {id: 4, name: 'Arjun Patel', subject: 'Math', score: 66, date: '2025-09-12'},
+      {id: 5, name: 'Sara Fernandes', subject: 'Biology', score: 74, date: '2025-11-10'},
+      {id: 6, name: 'Kabir Rao', subject: 'Physics', score: 89, date: '2025-11-12'},
+      {id: 7, name: 'Nisha Gupta', subject: 'Chemistry', score: 95, date: '2025-10-30'},
+      {id: 8, name: 'Vikram Singh', subject: 'Biology', score: 58, date: '2025-11-07'},
+      {id: 9, name: 'Priya Menon', subject: 'Math', score: 81, date: '2025-11-03'},
+      {id:10, name: 'Sushil Kumar', subject: 'Chemistry', score: 72, date: '2025-09-22'}
+    ];
+
+    // State
+    let state = {
+      data: sampleData.slice(),
+      sortField: null,
+      sortDir: 1, // 1 asc, -1 desc
+      filters: {subject: 'all', min: null, max: null, name: ''}
+    };
+
+    // Elements
+    const tbody = document.querySelector('#marksTable tbody');
+    const subjectSelect = document.getElementById('subjectFilter');
+    const minScore = document.getElementById('minScore');
+    const maxScore = document.getElementById('maxScore');
+    const searchName = document.getElementById('searchName');
+    const resetBtn = document.getElementById('resetBtn');
+    const headers = document.querySelectorAll('#marksTable thead th');
+
+    // Populate subject options dynamically
+    function populateSubjects(){
+      const subjects = Array.from(new Set(state.data.map(r => r.subject))).sort();
+      subjectSelect.innerHTML = '<option value="all">All subjects</option>' + subjects.map(s => <option value="${s}">${s}</option>).join('');
+    }
+
+    // Render table rows based on current state (sort + filters)
+    function renderTable(){
+      const rows = getFilteredData();
+      // Apply sorting
+      if(state.sortField){
+        rows.sort((a,b) => compare(a, b, state.sortField) * state.sortDir);
+      }
+
+      // Fill tbody
+      tbody.innerHTML = '';
+      if(rows.length === 0){
+        tbody.innerHTML = <tr><td class="no-results" colspan="5">No results. Try clearing filters.</td></tr>;
+        return;
+      }
+
+      for(const r of rows){
+        const tr = document.createElement('tr');
+        tr.innerHTML = <td>${r.id}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.subject)}</td><td>${r.score}</td><td>${r.date}</td>;
+        tbody.appendChild(tr);
+      }
+
+      // Update header indicators
+      headers.forEach(h => {
+        const f = h.getAttribute('data-field');
+        const span = h.querySelector('.sort-indicator');
+        if(f === state.sortField){
+          span.textContent = state.sortDir === 1 ? '▲' : '▼';
+        } else span.textContent = '';
+      });
+    }
+
+    function getFilteredData(){
+      return state.data.filter(row => {
+        if(state.filters.subject !== 'all' && row.subject !== state.filters.subject) return false;
+        if(state.filters.min !== null && row.score < state.filters.min) return false;
+        if(state.filters.max !== null && row.score > state.filters.max) return false;
+        if(state.filters.name && !row.name.toLowerCase().includes(state.filters.name.toLowerCase())) return false;
+        return true;
+      });
+    }
+
+    function compare(a,b,field){
+      const av = a[field];
+      const bv = b[field];
+      // numeric compare for score and id
+      if(field === 'score' || field === 'id') return Number(av) - Number(bv);
+      // date compare
+      if(field === 'date') return new Date(av) - new Date(bv);
+      // string compare
+      return String(av).localeCompare(String(bv));
+    }
+
+    // Sorting when header clicked
+    headers.forEach(h => h.addEventListener('click', () => {
+      const field = h.getAttribute('data-field');
+      if(state.sortField === field){
+        state.sortDir *= -1; // toggle
+      } else {
+        state.sortField = field; state.sortDir = 1;
+      }
+      renderTable();
+    }));
+
+    // Filters
+    function updateFilters(){
+      const subj = subjectSelect.value;
+      const min = minScore.value === '' ? null : Number(minScore.value);
+      const max = maxScore.value === '' ? null : Number(maxScore.value);
+      const nm = searchName.value.trim();
+      state.filters = {subject: subj, min, max, name: nm};
+      renderTable();
+    }
+
+    subjectSelect.addEventListener('change', updateFilters);
+    minScore.addEventListener('input', updateFilters);
+    maxScore.addEventListener('input', updateFilters);
+    searchName.addEventListener('input', debounce(updateFilters, 200));
+
+    resetBtn.addEventListener('click', () => {
+      subjectSelect.value = 'all'; minScore.value = ''; maxScore.value = ''; searchName.value = '';
+      state.sortField = null; state.sortDir = 1; updateFilters();
+    });
+
+    // Utility: escape HTML to avoid injection if you paste data
+    function escapeHtml(str){
+      return String(str).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[s]));
+    }
+
+    // Debounce helper
+    function debounce(fn, ms){
+      let t; return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+    }
+
+    // Init
+    populateSubjects();
+    renderTable();
+
+    // Public: function to replace data (useful if you fetch from server or let user paste CSV)
+    window.setTableData = function(newData){
+      // expect array of objects {id,name,subject,score,date}
+      state.data = (newData || []).slice();
+      populateSubjects();
+      renderTable();
+    };
+
+    // Example: how to call from DevTools console:
+    // setTableData([{id:1,name:'X',subject:'Math',score:95,date:'2025-11-20'}])
+  </script>
+</body>
+</html>
